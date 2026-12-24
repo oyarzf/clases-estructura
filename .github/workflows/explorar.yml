@@ -1,0 +1,18 @@
+name: Explorar
+on:
+  push: {branches: [explorar]}
+jobs:
+  e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pandas pyarrow requests numpy
+      - uses: actions/cache/restore@v4
+        with:
+          path: _cache/eph
+          key: eph-${{ hashFiles('datos/preparar.py') }}-x
+          restore-keys: eph-${{ hashFiles('datos/preparar.py') }}-
+      - run: python pruebas/explorar.py
