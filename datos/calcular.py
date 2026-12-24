@@ -32,7 +32,8 @@ def leer(a, t):
     oc, asal = d.ESTADO.eq(1), d.ESTADO.eq(1) & d.CAT_OCUP.eq(3)
     # Di Capua: 7 categorias
     d["C7"] = np.select([d.ESTADO.eq(3), d.ESTADO.eq(2), asal & d.PP04A.eq(1), asal & d.PP07H.eq(1), asal & d.PP07H.eq(2),
-                         oc & d.CAT_OCUP.isin([1, 2]), oc & d.CAT_OCUP.eq(4)], range(7), -1)
+                         oc & d.CAT_OCUP.isin([1, 2]), oc & d.CAT_OCUP.eq(4)],
+                        [0, 1, 4, 2, 3, 5, 6], -1)   # indices de CAT; publico se evalua primero
     # Bertranou: calificacion = 5.o digito del CNO-2001 (1 profesional ... 4 no calificada)
     cno = d.PP04D_COD.where(d.PP04D_COD.str.fullmatch(r"\d{3,5}")).str.zfill(5)
     d["CALIF"] = pd.to_numeric(cno.str[4], errors="coerce")
@@ -192,7 +193,7 @@ def foto(d, a, t):
     asal = oc & d.CAT_OCUP.eq(3); reg = asal & d.PP07H.isin([1, 2]); nr = asal & d.PP07H.eq(2)
     pet = d.CH06.between(15, 64); jov = d.CH06.between(15, 24); v, m = d.CH04.eq(1), d.CH04.eq(2)
     # como la tasa oficial de no registro: excluye a los de 14 o menos solo por construccion de la EPH (10+)
-    f = {"t": f"{a}T{t}", "act": prop(pea, T, w), "emp": prop(oc, T, w), "des": prop(de, pea, w), "des_se": se_prop(de, pea, d),
+    f = {"t": f"{a}T{t}", "act": prop(pea, T, w), "emp": prop(oc, T, w), "des": prop(de, pea, w), 
          "sub": prop(oc & d.INTENSI.eq(1), pea, w), "act_v": prop(pea, pet & v, w), "act_m": prop(pea, pet & m, w),
          "des_v": prop(de, pea & v, w), "des_m": prop(de, pea & m, w), "des_jov": prop(de, pea & jov, w),
          "nr": prop(nr, reg, w), "nr_v": prop(nr, reg & v, w), "nr_m": prop(nr, reg & m, w), "nr_jov": prop(nr, reg & jov, w),
@@ -243,6 +244,9 @@ def main():
         if (a + 1, t) in datos:
             m, n0, ne = par(datos[(a, t)], datos[(a + 1, t)])
             enl.append({"par": f"{t}T{a}-{t}T{a + 1}", "base": n0, "enlazados": ne, "coherentes": len(m), "pct": r(100 * len(m) / n0)})
+            if len(m) < .25 * n0:   # muestra renovada o identificadores que no enlazan
+                enl[-1]["excluido"] = True
+                continue
             P.append(m)
     P = pd.concat(P, ignore_index=True)
     print(pd.DataFrame(enl).to_string())
@@ -251,6 +255,7 @@ def main():
     dc = P[(P.ORD >= 2003 * 4 + 2) & (P.ORD <= 2012 * 4 + 3) & P.ORD.mod(4).isin([1, 3])]
     rep = matriz(dc); A, B = np.array(rep["p"], float), np.array(PUB_DC)
     print("\nDI CAPUA 2T y 4T 2003-2013, pares:", dc.ORD.nunique(), "\n", pd.DataFrame(A, CAT).round(1).to_string(header=False))
+    assert abs(A - B).max() < 2, "la replica de Di Capua se aparta mas de 2 pp"
     print("dif. absoluta media %.2f, maxima %.2f" % (abs(A - B).mean(), abs(A - B).max()))
     grupos = {"Total": lambda x: x.CH04 > 0, "Varones": lambda x: x.CH04 == 1, "Mujeres": lambda x: x.CH04 == 2, "15 a 29 años": lambda x: x.CH06 <= 29,
               "30 a 49 años": lambda x: x.CH06.between(30, 49), "50 a 64 años": lambda x: x.CH06 >= 50, "Hasta secundario incompleto": lambda x: x.EDUC == 0,
@@ -263,13 +268,13 @@ def main():
     u = P[P.VENT == "2024-2026"].copy(); base = pd.concat([datos[k] for k in datos if (k[0] + 1, k[1]) in datos and ventana(k[0] * 4 + k[1] - 1) == "2024-2026"])
     base = base[base.CH06.between(15, 64)]
     for z in (u, base):
-        z["CEL"] = z.C7.astype(str) + "_" + z.CH04.astype(str) + "_" + pd.cut(z.CH06, [14, 24, 34, 49, 64]).astype(str) + "_" + z.REGION.astype(str)
+        z["CEL"] = z.C7.astype(int).astype(str) + "_" + z.CH04.astype(int).astype(str) + "_" + pd.cut(z.CH06, [14, 24, 34, 49, 64]).astype(str) + "_" + z.REGION.astype(int).astype(str)
     u["WC"] = u.PONDERA * u.CEL.map(base.groupby("CEL").PONDERA.sum() / u.groupby("CEL").PONDERA.sum())
     cal = matriz(u, peso="WC"); dif = np.nanmax(abs(np.array(cal["p"], float) - np.array(mats["2024-2026"]["Total"]["p"], float)))
     print("Calibrando por desgranamiento, cambio maximo 2024-26: %.2f pp" % dif)
     ti = [f"{o % 4 + 1}T{o // 4}" for o in sorted(P.ORD.unique())]
     guardar("transiciones.json", {"categorias": CAT, "publicado": PUB_DC, "replica": rep, "ventanas": vs, "matrices": mats, "enlace": enl,
-                                  "calibrada_2024_2026": cal, "dif_max_calibracion": r(dif, 2), "ultimo_par": enl[-1]["par"], "inicios": ti})
+                                  "calibrada_2024_2026": cal, "dif_max_calibracion": r(dif, 2), "replica_pares": int(dc.ORD.nunique()), "dif_media": r(abs(A - B).mean(), 2), "dif_max": r(abs(A - B).max(), 2), "ultimo_par": enl[-1]["par"], "inicios": ti})
 
     br, rot = {}, {}
     for a in range(2004, trims[-1][0]):
@@ -287,7 +292,7 @@ def main():
     print(pd.DataFrame(gb).to_string())
     guardar("segmentacion.json", {"brutas": gb, "ef": br, "publicado_ef": PUB_B, "rotacion": rot, "publicado_rot": PUB_ROT, "orden": BORD})
     s = pd.DataFrame(fotos)
-    print(s[["t", "act", "emp", "des", "des_se", "sub", "nr", "nini", "pub"] + (["inf"] if "inf" in s else [])].tail(12).to_string()); print(json.dumps(arbol(datos[ult], *ult), ensure_ascii=False))
+    print(s[["t", "act", "emp", "des", "sub", "nr", "nini", "pub"] + (["inf"] if "inf" in s else [])].tail(12).to_string()); print(json.dumps(arbol(datos[ult], *ult), ensure_ascii=False))
 
 
 main()
