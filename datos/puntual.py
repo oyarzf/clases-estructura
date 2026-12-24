@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """EPH puntual (INDEC, 1974-2003): empleo no registrado del Gran Buenos Aires y brechas
 de Bertranou et al. para 1995-96 y 2000-01. Salida: web/empleo/datos/puntual.json."""
-import io, re, struct, time, zipfile
+import io, re, struct, subprocess, tempfile, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -46,9 +46,14 @@ def dbf(b):
 
 
 def personas(url):
-    z = zipfile.ZipFile(io.BytesIO(bajar(url)))
+    b = bajar(url); z = zipfile.ZipFile(io.BytesIO(b))
     n = [x for x in z.namelist() if x.lower().endswith(".dbf") and "per" in x.lower().split("/")[-1]]
-    d = dbf(z.read(n[0]))
+    try:
+        d = dbf(z.read(n[0]))
+    except NotImplementedError:   # compresion antigua (implode), que Python no lee
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "b.zip"; f.write_bytes(b)
+            d = dbf(subprocess.run(["unzip", "-p", str(f), n[0]], check=True, capture_output=True).stdout)
     for c in d.columns:
         if c not in ("CODUSU", "COD", "CODIGO", "P20"):
             d[c] = pd.to_numeric(d[c], errors="coerce")
