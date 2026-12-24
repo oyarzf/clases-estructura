@@ -1,0 +1,9 @@
+_cache/
+__pycache__/
+*.pptx
+*.pdf
+*.zip
+*.dta
+*.parquet
+*Token*
+.env
