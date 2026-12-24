@@ -33,5 +33,5 @@ main{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-s
 @media(max-width:699px){.lam{padding:1.1rem 1rem}.pie .opc{display:none}.arbol{font-size:.76rem}.arbol .fila{gap:.25rem}.arbol .n{padding:.35rem}.arbol .n b{font-size:.92rem}}
 @media(prefers-reduced-motion:reduce){#nav-avance{transition:none}}
 @media print{html,body{height:auto;overflow:visible;display:block}.pie{display:none}main{display:block;overflow:visible}.lam{height:100vh;break-after:page}}
-.cartel{display:inline-block;max-width:none;margin:0 0 .5rem;padding:.2rem .7rem;border-radius:4px;background:#c62828;color:#fff;font-size:.82rem;font-weight:600;line-height:1.35}
 @media(min-width:700px){.hoja>figure~p,.hoja>p:has(~figure),.fuente,.nota{max-width:none}.hoja>.filtros{gap:1rem}}
+.lam.portada .aclara{margin-top:2.5rem;font-size:.8em;opacity:.85}
