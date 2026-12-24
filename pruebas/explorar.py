@@ -9,7 +9,7 @@ def cargar(a, t):
     if (a, t) not in C:
         d = leer(a, t)
         if d is not None:
-            x = division(d); d["RAMA"] = np.select([x.between(i, j) for i, j, _ in SEC], range(len(SEC)), -1)
+            x = pd.Series(division(d).to_numpy(float, na_value=np.nan), index=d.index); d["RAMA"] = np.select([x.between(i, j) for i, j, _ in SEC], range(len(SEC)), -1)
             d = d[CLAVE + CC + ["PONDERA"]].copy()
         C[(a, t)] = d
     return C[(a, t)]
