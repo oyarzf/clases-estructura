@@ -10,6 +10,7 @@ import requests
 from calcular import CLAVE, brechas, guardar, r
 
 INDEC, CACHE = "https://www.indec.gob.ar", Path("_cache/puntual")
+FALTAN = set()
 CACHE.mkdir(parents=True, exist_ok=True)
 # GBA: archivo con el detalle de beneficios (P23). 1981, 1982 y 1984 no lo traen completo; 1975-79 y 1983 no tienen base publicada
 ANTES = {1974: ["BT32374", "BT33374"], 1980: ["DEM01380"], 1985: ["DEM01385"], 1986: ["DEM01386"], 1987: ["DEM01387"], 1988: ["DEM01388"],
@@ -26,10 +27,13 @@ def bajar(url):
             if b[:2] == b"PK":
                 f.write_bytes(b)
                 return b
+            if b.lstrip()[:1] == b"<":   # pagina de error
+                break
         except requests.RequestException:
             pass
         time.sleep(2 * (i + 1))
-    raise RuntimeError(f"no se pudo bajar {url}")
+    FALTAN.add(url)   # algunos enlaces de INDEC no llevan a ningun archivo: se informan
+    return None
 
 
 def dbf(b):
@@ -85,6 +89,8 @@ def main():
     antes = {a: [f"{INDEC}/dbindec/eph/bases_usuarias/{f}.zip" for f in l] for a, l in ANTES.items()}
     with ThreadPoolExecutor(8) as ex:
         list(ex.map(bajar, [u for l in (*pedir.values(), *antes.values()) for u in l]))
+    print("Archivos que no estan:", sorted(FALTAN)); assert len(FALTAN) <= 8
+    pedir = {k: [u for u in l if u not in FALTAN] for k, l in pedir.items()}
     nr = {}
     for a, l in antes.items():
         try:
@@ -93,7 +99,7 @@ def main():
             print("sin dato", a, repr(e)[:120])
     for k in sorted(pedir):
         u = ondas[k].get(1)
-        if u:
+        if u and u not in FALTAN:
             nr.setdefault(k[0], []).append(no_registro(personas(u)))
     for a, v in nr.items():
         print(a, [tuple(round(float(y), 1) for y in x) for x in v])
