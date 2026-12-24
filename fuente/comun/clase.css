@@ -9,7 +9,7 @@ a{color:var(--acento)}h1,h2,h3{font-family:var(--titulo);line-height:1.18;text-w
 h1{font-size:clamp(2.1rem,5vw,3.6rem)}h2{font-size:clamp(1.5rem,2.6vw,2.1rem)}h3{font-size:1.15rem}p{margin:0 0 .8em;max-width:76ch}ul,ol{max-width:76ch;padding-left:1.3em}li{margin:.3em 0}
 button,select,input{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--c1);outline-offset:2px}
 .dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:1.6rem;align-items:start}.dos>*{min-width:0}
-.cita{border-left:3px solid var(--linea);padding-left:1rem;margin:1rem 0;font-family:var(--titulo);font-size:1.08rem;max-width:62ch}
+.cita{border-left:3px solid var(--linea);padding-left:1rem;margin:1rem 0;font-family:var(--titulo);font-size:1.08rem;max-width:88ch}
 .fuente,.nota{font-size:.84rem;color:var(--tinta2);max-width:110ch}
 .sello{display:inline-block;font-size:.76rem;padding:.08rem .5rem;border-radius:4px;border:1px solid var(--linea);color:var(--tinta2);background:var(--sup);margin-right:.3rem}
 .aviso{background:var(--suave);border-radius:6px;padding:.8rem 1rem;margin:1rem 0;font-size:.95rem;max-width:110ch}.aviso p:last-child{margin:0}
@@ -35,3 +35,6 @@ main{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-s
 @media print{html,body{height:auto;overflow:visible;display:block}.pie{display:none}main{display:block;overflow:visible}.lam{height:100vh;break-after:page}}
 @media(min-width:700px){.hoja>figure~p,.hoja>p:has(~figure),.fuente,.nota{max-width:none}.hoja>.filtros{gap:1rem}}
 .lam.portada .aclara{margin-top:2.5rem;font-size:.8em;opacity:.85}
+.cita{overflow-wrap:anywhere}
+table.txt th,table.txt td{text-align:left}
+.hoja>.cita~h3{margin-top:1.4rem}
