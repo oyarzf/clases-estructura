@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
+import requests
 
 ENT, SAL = Path("_cache/eph"), Path("web/empleo/datos")
 SAL.mkdir(parents=True, exist_ok=True)
@@ -26,7 +27,7 @@ def leer(a, t):
     if not f.exists():
         return None
     d = pd.read_parquet(f)
-    for c in ["PP04B_COD", "PP04B_CAES", "EMPLEO", "SECTOR", "PONDIIO", "PP04C99", "CAT_INAC"]:
+    for c in ["PP04B_COD", "PP04B_CAES", "EMPLEO", "SECTOR", "PONDIIO", "PP04C99", "CAT_INAC", "PP03G", "PP07E", "PP02H"]:
         if c not in d:
             d[c] = np.nan
     oc, asal = d.ESTADO.eq(1), d.ESTADO.eq(1) & d.CAT_OCUP.eq(3)
@@ -39,7 +40,8 @@ def leer(a, t):
     d["CALIF"] = pd.to_numeric(cno.str[4], errors="coerce")
     d.loc[~d.CALIF.isin([1, 2, 3, 4]), "CALIF"] = np.nan
     f1, inf = asal & d.PP07H.eq(1), asal & d.PP07H.eq(2)
-    atip = d.PP07C.eq(1) | d.INTENSI.eq(1)
+    # atipico: contrato con plazo, o tiempo parcial (hasta 32 hs, umbral del texto) queriendo trabajar mas horas
+    atip = d.PP07C.eq(1) | d.PP3E_TOT.between(1, 32) & d.PP03G.eq(1)
     cp = oc & d.CAT_OCUP.eq(2)
     d["B"] = np.select([d.ESTADO.eq(3), d.ESTADO.eq(2), oc & d.CAT_OCUP.eq(1) | cp & d.CALIF.eq(1), cp & d.CALIF.isin([2, 3]), cp & d.CALIF.eq(4),
                         inf & d.CALIF.isin([1, 2, 3]), inf & d.CALIF.eq(4), f1 & ~atip, f1 & atip],
@@ -51,11 +53,12 @@ def leer(a, t):
 
 # ---------------------------------------------------------------- panel anual
 def par(d0, d1):
-    x = d0[d0.CH06.between(15, 64)]
+    x = d0[d0.CH06 >= 10]   # universo de Bertranou; Di Capua y brechas filtran 15-64 despues
     y = d1[CLAVE + ["CH04", "CH06", "C7", "B", "CALIF", "P21", "PP3E_TOT", "PP04A", "PP04C", "PP07A", "PONDIIO", "ORD"]]
     m = x.merge(y, on=CLAVE, suffixes=("", "_1"))
     ok = m.CH04.eq(m.CH04_1) & (m.CH06_1 - m.CH06).between(-1, 2)
-    return m[ok].copy(), len(x), len(m)
+    q = x.CH06.between(15, 64); z = m.CH06.between(15, 64)
+    return m[ok].copy(), int(q.sum()), int(z.sum()), int((ok & z).sum())
 
 
 def matriz(m, col="C7", k=7, peso="PONDERA"):
@@ -100,15 +103,17 @@ def ols_cl(y, X, w, g):
     b = A @ (XtW @ y)
     u = pd.DataFrame(X * (w * (y - X @ b))[:, None]).groupby(g).sum().to_numpy()
     G = len(u)
-    return b, np.sqrt(np.diag(A @ (u.T @ u) @ A) * G / (G - 1))
+    return b, A @ (u.T @ u) @ A * G / (G - 1)
 
 
-COMP = {"AF / AI": (["AFMCT", "AFMCA"], ["AIC", "AINC"]), "AFMCT / AI": (["AFMCT"], ["AIC", "AINC"]), "AFMCA / AI": (["AFMCA"], ["AIC", "AINC"]),
-        "AFMCT / AINC": (["AFMCT"], ["AINC"]), "AFMCT / AIC": (["AFMCT"], ["AIC"]), "AFMCT / AFMCA": (["AFMCT"], ["AFMCA"]),
-        "AIC / AINC": (["AIC"], ["AINC"]), "AF / CPOyS": (["AFMCT", "AFMCA"], ["CPO", "CPS"])}
+# Cada modelo agrupa categorias; las brechas del mismo modelo son transitivas, como en el anexo 5 de Bertranou et al.
+MOD = [({"AFMCT": ["AFMCT"], "AFMCA": ["AFMCA"], "AI": ["AIC", "AINC"]}, [("AFMCT", "AFMCA"), ("AFMCT", "AI"), ("AFMCA", "AI")], True),
+       ({"AF": ["AFMCT", "AFMCA"], "AI": ["AIC", "AINC"]}, [("AF", "AI")], True),
+       ({"AIC": ["AIC"], "AINC": ["AINC"]}, [("AIC", "AINC")], False),   # la calificacion define a los grupos: no va como control
+       ({"AF": ["AFMCT", "AFMCA"], "CPOyS": ["CPO", "CPS"]}, [("AF", "CPOyS")], True)]
 # Anexo 5: brecha sin condicionar y condicionada (no corregidas por seleccion), con error estandar
-PUB_B = {"2005-2006": {"AF / AI": [29.1, 3.0, 23.2, 3.1], "AFMCT / AFMCA": [5.0, 2.9, 1.8, 3.0], "AIC / AINC": [22.5, 3.5, 18.1, 3.8]},
-         "2010-2011": {"AF / AI": [29.1, 3.6, 23.9, 3.3], "AFMCT / AFMCA": [18.1, 4.4, 7.5, 3.8], "AIC / AINC": [15.6, 5.6, 10.9, 5.4]}}
+PUB_B = {"2005-2006": {"AF / AI": [29.1, 3.0, 23.2, 3.1], "AFMCT / AFMCA": [5.0, 2.9, 1.8, 3.0], "AFMCT / AI": [29.5, 3.4, 19.3, 3.1], "AFMCA / AI": [24.6, 4.1, 17.5, 3.9], "AF / CPOyS": [46.6, 7.8, 46.2, 7.6], "AIC / AINC": [22.5, 3.5, 18.1, 3.8]},
+         "2010-2011": {"AF / AI": [29.1, 3.6, 23.9, 3.3], "AFMCT / AFMCA": [18.1, 4.4, 7.5, 3.8], "AFMCT / AI": [34.6, 4.6, 25.1, 3.5], "AFMCA / AI": [16.6, 5.9, 17.7, 4.9], "AF / CPOyS": [35.5, 6.7, 38.1, 7.1], "AIC / AINC": [15.6, 5.6, 10.9, 5.4]}}
 
 
 def brechas(m):
@@ -128,20 +133,22 @@ def brechas(m):
             for k in vals:
                 m[f"d_{v}{k}"] = m[v + "_1"].eq(k).astype(float) - m[v].eq(k)
     res = {}
-    for nom, (A, B) in COMP.items():
-        s = m[m.B.isin(A + B) & m.B_1.isin(A + B)]
-        D = s.B_1.isin(A).astype(float) - s.B.isin(A)
-        fila = {"n": int(len(s)), "cambian": int((D != 0).sum())}
-        T = pd.get_dummies(s.ORD).to_numpy(float)
-        for clave, ctrl in (("sin", False), ("con", True)):
-            z = s if not ctrl else s[s.dh.notna()]
-            cols = [c for c in s.columns if c.startswith("d_") and not (c.startswith("d_CALIF") and nom in ("AIC / AINC", "AFMCT / AINC", "AFMCT / AIC"))]
-            X = [D.loc[z.index].to_numpy()[:, None], T[s.index.isin(z.index)]]
-            if ctrl:
-                X += [z[["dh"] + cols].to_numpy(float)]
-            b, se = ols_cl(z.dy.to_numpy(), np.hstack(X), z.PONDERA.to_numpy(float), (z.CODUSU + "_" + z.AGLOMERADO.astype(str)).to_numpy())
-            fila[clave] = [r(100 * b[0]), r(100 * se[0])]
-        res[nom] = fila
+    for grupos, contrastes, calif in MOD:
+        g = {c: k for k, l in grupos.items() for c in l}; ks = list(grupos)[1:]
+        s = m[m.B.isin(g) & m.B_1.isin(g)]; g0, g1 = s.B.map(g), s.B_1.map(g)
+        D = np.column_stack([g1.eq(k).astype(float) - g0.eq(k) for k in ks]); T = pd.get_dummies(s.ORD).to_numpy(float)
+        C = s[["dh"] + [c for c in s if c.startswith("d_") and (calif or not c.startswith("d_CALIF"))]].to_numpy(float)
+        ok = s.dh.notna().to_numpy(); w = s.PONDERA.to_numpy(float); viv = (s.CODUSU + "_" + s.AGLOMERADO.astype(str)).to_numpy(); y = s.dy.to_numpy()
+        est = {"sin": ols_cl(y, np.hstack([D, T]), w, viv), "con": ols_cl(y[ok], np.hstack([D, T, C])[ok], w[ok], viv[ok])}
+        for a, b in contrastes:
+            fila = {"n": int(len(s)), "cambian": int((g0.eq(a) & g1.eq(b) | g0.eq(b) & g1.eq(a)).sum())}
+            for k, (coef, V) in est.items():
+                e = np.zeros(len(coef))
+                for c, sg in ((a, 1), (b, -1)):
+                    if c in ks:
+                        e[ks.index(c)] += sg
+                fila[k] = [r(100 * e @ coef), r(100 * np.sqrt(e @ V @ e))]
+            res[f"{a} / {b}"] = fila
     return res
 
 
@@ -181,10 +188,36 @@ def prop(num, den, w):
     return r(100 * w[num & den].sum() / t, 2) if t > 0 else None
 
 
-def se_prop(num, den, d):
-    w = d.PONDERA.where(den, 0.0); p = w[num].sum() / w.sum()
-    g = (w * (num.astype(float) - p)).groupby((d.CODUSU + "_" + d.AGLOMERADO.astype(str)).to_numpy()).sum()
-    return r(100 * np.sqrt((g ** 2).sum()) / w.sum(), 2)
+# ------------------------------------------- masa marginal (Salvia, Vera y Poy, 2015)
+PUB_S = {"Gran Buenos Aires": {1992: [3.8, 4.9, .4], 1994: [5.8, 5.1, .2], 1998: [11.2, 8.2, .9], 2001: [12.1, 8.8, .7], 2004: [10.1, 11.7, 4.1], 2007: [5.9, 11.2, 1.6], 2012: [3.8, 8.6, .8]},
+         "Total de aglomerados": {2004: [10.0, 14.0, 4.7], 2007: [5.6, 12.9, 2.0], 2012: [3.9, 8.9, 1.0]}}
+
+
+def canasta():
+    """Canasta basica alimentaria por adulto equivalente: oficial hasta 2006 y desde abril de 2016; en el medio se
+    actualiza con los precios de alimentos de San Luis (el INDEC estuvo intervenido)."""
+    def s(i):
+        j = requests.get("https://apis.datos.gob.ar/series/api/series/", params={"ids": i, "limit": 1000, "metadata": "none"}, timeout=60); j.raise_for_status()
+        return {int(f[0][:4]) * 12 + int(f[0][5:7]) - 1: f[1] for f in j.json()["data"] if f[1] is not None}
+    v, n, al = s("59.4_CSTA_BARIA_0_0_26"), s("150.1_CSTA_BARIA_0_D_26"), s("197.1_ALIMENTOS_DAS_2014_0_17")
+    k = np.mean([v[m] / al[m] for m in range(2006 * 12 + 9, 2006 * 12 + 12)])
+    c = {m: k * x for m, x in al.items() if m >= 2007 * 12}; c.update(v); emp = n[min(n)] / c[min(n)]; c.update(n)
+    return c, emp
+
+
+def masa(d, a, t, cba):
+    # los ingresos son del mes anterior a la entrevista: canasta con un mes de rezago
+    q = a * 12 + 3 * (t - 1); u = np.mean([cba[m] for m in range(q - 1, q + 2)]) * 3.09 / 160   # familia tipo / 160 horas
+    oc, de, pub = d.ESTADO.eq(1), d.ESTADO.eq(2), d.PP04A.eq(1); plan = oc & d.PP07E.eq(1)
+    w = d.PONDERA.astype(float); wi = d.PONDIIO.where(d.PONDIIO.notna(), d.PONDERA).astype(float)
+    ind = oc & ~plan & d.CAT_OCUP.ne(4) & d.P21.gt(0) & (d.P21 / (4 * d.PP3E_TOT.where(d.PP3E_TOT.between(1, 140))) < u)
+    est = de & (d.PP10A.eq(5) | d.NIVEL_ED.isin([1, 2, 7])) | d.ESTADO.eq(3) & d.PP02H.eq(1)   # + desalentados: no buscan ahora, si en el ultimo año
+    pr = ind & ~pub & (d.CALIF.eq(4) | d.NIVEL_ED.isin([1, 2, 3, 7]))
+    f = {"t": f"{a}T{t}", "umbral": r(u, 2), "plan": prop(plan, oc | de, w)}
+    for n, z in (("Gran Buenos Aires", d.REGION.eq(1)), ("Total de aglomerados", w > 0)):
+        pea = w[z & (oc | de)].sum()
+        f[n] = [r(100 * x / pea, 2) for x in (w[z & est].sum(), wi[z & pr].sum(), wi[z & ind & pub].sum() + w[z & plan].sum())]
+    return f
 
 
 def foto(d, a, t):
@@ -235,6 +268,14 @@ def main():
         bruta.setdefault(a, []).append({g: (float((d.P21 * wi)[ok & d.B.isin(l)].sum()), float(wi[ok & d.B.isin(l)].sum())) for g, l in
                                         (("AFMCT", ["AFMCT"]), ("AFMCA", ["AFMCA"]), ("AI", ["AIC", "AINC"]), ("AIC", ["AIC"]), ("AINC", ["AINC"]), ("CPOyS", ["CPO", "CPS"]))})
     guardar("tasas.json", {"serie": fotos}); ult = trims[-1]
+    cba, emp = canasta(); ms = [masa(datos[k], *k, cba) for k in trims]; print("\nSALVIA; empalme canasta oficial 2016 / estimada: %.3f" % emp)
+    for z in PUB_S:
+        for a, v in PUB_S[z].items():
+            x = next((m[z] for m in ms if m["t"] == f"{a}T2"), None)
+            if x: print(f"  {z} {a}: publicado {v} total {sum(v):.1f} | propio {x} total {sum(x):.1f}"); assert abs(sum(x) - sum(v)) < 5
+    print(pd.DataFrame([{"t": m["t"], "umbral": m["umbral"], "plan": m["plan"], "gba": m["Gran Buenos Aires"], "total": m["Total de aglomerados"], "suma": round(sum(m["Total de aglomerados"]), 1)} for m in ms]).tail(24).to_string())
+    print("PP07E", {k: datos[k].PP07E.value_counts().to_dict() for k in ((2023, 4), (2024, 1), ult) if k in datos})
+    guardar("masa.json", {"serie": ms, "publicado": PUB_S, "empalme": r(emp, 3)})
     guardar("arbol.json", {"ultimo": arbol(datos[ult], *ult), "comparacion": [arbol(datos[k], *k) for k in ((2004, 1), (2016, 2), (2024, 1)) if k in datos]})
     # brecha bruta anual = promedio simple de las brechas trimestrales (evita mezclar precios de distintos trimestres)
     gb = [{"a": a, "trimestres": len(q), **{g: r(100 * np.mean([1 - (x[g][0] / x[g][1]) / (x["AFMCT"][0] / x["AFMCT"][1]) for x in q])) for g in ("AFMCA", "AI", "AIC", "AINC", "CPOyS")}} for a, q in sorted(bruta.items())]
@@ -242,13 +283,13 @@ def main():
     P = []
     for a, t in trims:
         if (a + 1, t) in datos:
-            m, n0, ne = par(datos[(a, t)], datos[(a + 1, t)])
-            enl.append({"par": f"{t}T{a}-{t}T{a + 1}", "base": n0, "enlazados": ne, "coherentes": len(m), "pct": r(100 * len(m) / n0)})
-            if len(m) < .25 * n0:   # muestra renovada o identificadores que no enlazan
+            m, n0, ne, nc = par(datos[(a, t)], datos[(a + 1, t)])
+            enl.append({"par": f"{t}T{a}-{t}T{a + 1}", "base": n0, "enlazados": ne, "coherentes": nc, "pct": r(100 * nc / n0)})
+            if nc < .25 * n0:   # muestra renovada o identificadores que no enlazan
                 enl[-1]["excluido"] = True
                 continue
             P.append(m)
-    P = pd.concat(P, ignore_index=True)
+    P10 = pd.concat(P, ignore_index=True); P = P10[P10.CH06.between(15, 64)].reset_index(drop=True)
     print(pd.DataFrame(enl).to_string())
     P["VENT"] = P.ORD.map({o: ventana(o) for o in P.ORD.unique()})
 
@@ -281,14 +322,14 @@ def main():
         s = P[P.ORD // 4 == a]
         if s.ORD.nunique() < 1 or a == 2015:
             continue
-        k = f"{a}-{a + 1}"; br[k] = {"pares": int(s.ORD.nunique()), **brechas(s)}; rot[k] = rotacion(s)
+        k = f"{a}-{a + 1}"; br[k] = {"pares": int(s.ORD.nunique()), **brechas(s)}; rot[k] = rotacion(P10[P10.ORD // 4 == a])
     for k in PUB_B:
         print("\nBERTRANOU", k)
         for c, v in PUB_B[k].items():
             print(f"  {c:15s} publicado sin {v[0]} ({v[1]}) con {v[2]} ({v[3]}) | propio sin {br[k][c]['sin']} con {br[k][c]['con']} n={br[k][c]['n']}")
         print(pd.DataFrame({"cat": BORD, "ent_pub": PUB_ROT[k]["ent"], "ent": rot[k]["ent"], "sal_pub": PUB_ROT[k]["sal"], "sal": rot[k]["sal"]}).to_string())
     for k in br:
-        print(k, br[k]["pares"], {c: br[k][c]["con"] for c in ("AF / AI", "AFMCT / AFMCA", "AIC / AINC")})
+        print(k, br[k]["pares"], {c: br[k][c]["con"] for c in PUB_B["2005-2006"]})
     print(pd.DataFrame(gb).to_string())
     guardar("segmentacion.json", {"brutas": gb, "ef": br, "publicado_ef": PUB_B, "rotacion": rot, "publicado_rot": PUB_ROT, "orden": BORD})
     s = pd.DataFrame(fotos)
