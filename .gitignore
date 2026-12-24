@@ -7,3 +7,5 @@ __pycache__/
 *.parquet
 *Token*
 .env
+web/index.html
+web/*/index.html

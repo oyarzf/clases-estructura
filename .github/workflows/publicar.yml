@@ -1,0 +1,24 @@
+name: Publicar
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["fuente/**", "web/**", ".github/workflows/publicar.yml"]
+  workflow_run:
+    workflows: ["Calcular datos"]
+    types: [completed]
+permissions: {contents: read, pages: write, id-token: write}
+concurrency: publicar
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: {name: github-pages, url: "${{ steps.p.outputs.page_url }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - run: python3 fuente/construir.py
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: web}
+      - id: p
+        uses: actions/deploy-pages@v4
