@@ -46,20 +46,37 @@ def bajar(a, t):
     return None, None
 
 
+def elegir(nombres):
+    """Archivo de personas: por nombre o, si no, el de datos que no es de hogares."""
+    dat = [x for x in nombres if x.lower().endswith((".dta", ".txt", ".csv"))]
+    for prueba in (lambda x: "ndiv" in x, lambda x: "pers" in x, lambda x: x.endswith(".dta") and "hog" not in x):
+        ok = [x for x in dat if prueba(x.lower().split("/")[-1])]
+        if ok:
+            return ok[0]
+    raise ValueError(f"no reconozco el archivo de personas en {nombres}")
+
+
 def individual(tipo, crudo):
     if tipo == "zip":
         z = zipfile.ZipFile(io.BytesIO(crudo))
-        n = [x for x in z.namelist() if "ndividual" in x.lower()][0]
+        n = elegir(z.namelist())
         return n, z.read(n)
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "b.rar"
         p.write_bytes(crudo)
         subprocess.run(["unrar", "e", "-y", "-inul", str(p), d + "/"], check=True)
-        f = [x for x in Path(d).iterdir() if "ndividual" in x.name.lower()][0]
+        f = Path(d) / elegir([x.name for x in Path(d).iterdir()])
         return f.name, f.read_bytes()
 
 
 def procesar(at):
+    try:
+        return _procesar(at)
+    except Exception as e:   # un trimestre con problemas no frena al resto, pero se informa
+        return at[0], at[1], f"ERROR {type(e).__name__}: {str(e)[:300]}"
+
+
+def _procesar(at):
     a, t = at
     f = SALIDA / f"{a}T{t}.parquet"
     if f.exists():
@@ -93,7 +110,10 @@ if __name__ == "__main__":
         res = list(ex.map(procesar, lista))
     for r in res:
         print("%dT%d: %s" % r)
-    ok = sum(r[2] != "NO DISPONIBLE" for r in res)
+    mal = [r for r in res if r[2].startswith("ERROR")]
+    ok = sum(r[2] != "NO DISPONIBLE" for r in res) - len(mal)
     print("Trimestres con base:", ok, "de", len(res))
+    if mal:
+        sys.exit(f"Con error: {mal}")
     if ok < 80:
         sys.exit("Menos de 80 trimestres: revisar la descarga")

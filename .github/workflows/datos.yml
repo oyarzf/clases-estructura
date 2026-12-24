@@ -22,6 +22,14 @@ jobs:
           restore-keys: eph-${{ hashFiles('datos/preparar.py') }}-
       - run: python datos/preparar.py
       - uses: actions/cache/save@v4
+        if: always()
         with:
           path: _cache/eph
           key: eph-${{ hashFiles('datos/preparar.py') }}-${{ github.run_id }}
+      - run: python datos/calcular.py
+      - name: Guardar tablas agregadas
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/empleo/datos
+          git diff --cached --quiet || (git commit -m "Actualiza tablas de empleo" && git pull --rebase && git push)
