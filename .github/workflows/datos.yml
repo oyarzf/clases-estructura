@@ -26,6 +26,7 @@ jobs:
         with:
           path: _cache/eph
           key: eph-${{ hashFiles('datos/preparar.py') }}-${{ github.run_id }}
+      - run: python datos/series.py
       - run: python datos/calcular.py
       - name: Guardar tablas agregadas
         run: |

@@ -26,7 +26,7 @@ def leer(a, t):
     if not f.exists():
         return None
     d = pd.read_parquet(f)
-    for c in ["PP04B_COD", "PP04B_CAES", "EMPLEO", "SECTOR", "PONDIIO", "PP04C99"]:
+    for c in ["PP04B_COD", "PP04B_CAES", "EMPLEO", "SECTOR", "PONDIIO", "PP04C99", "CAT_INAC"]:
         if c not in d:
             d[c] = np.nan
     oc, asal = d.ESTADO.eq(1), d.ESTADO.eq(1) & d.CAT_OCUP.eq(3)
@@ -197,7 +197,7 @@ def foto(d, a, t):
          "des_v": prop(de, pea & v, w), "des_m": prop(de, pea & m, w), "des_jov": prop(de, pea & jov, w),
          "nr": prop(nr, reg, w), "nr_v": prop(nr, reg & v, w), "nr_m": prop(nr, reg & m, w), "nr_jov": prop(nr, reg & jov, w),
          "nini": prop(~oc & d.CH10.ne(1), jov, w), "nini_v": prop(~oc & d.CH10.ne(1), jov & v, w), "nini_m": prop(~oc & d.CH10.ne(1), jov & m, w),
-         "nini_des": prop(de & d.CH10.ne(1), jov, w), "nini_hog": prop(d.ESTADO.eq(3) & d.CH10.ne(1) & d.CAT_INAC.eq(4), jov, w),
+         "nini_des": prop(de & d.CH10.ne(1), jov, w), "nini_hog": prop(d.ESTADO.eq(3) & d.CH10.ne(1) & d.CAT_INAC.eq(4), jov, w) if d.CAT_INAC.notna().any() else None,
          "cp": prop(d.CAT_OCUP.eq(2), oc, w), "pub": prop(asal & d.PP04A.eq(1), oc, w),
          "nr_reg": {REG[k]: prop(nr, reg & d.REGION.eq(k), w) for k in REG}}
     if d.EMPLEO.isin([1, 2]).any():
