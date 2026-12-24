@@ -119,6 +119,8 @@ PUB_B = {"2005-2006": {"AF / AI": [29.1, 3.0, 23.2, 3.1], "AFMCT / AFMCA": [5.0,
 def brechas(m):
     """Efectos fijos con T=2: equivale a primeras diferencias del log del ingreso.
     Coeficientes x100 (puntos logaritmicos), error estandar por vivienda."""
+    # una sola comparacion por persona: como en el texto, se descartan las observaciones repetidas entre trimestres consecutivos
+    m = m.sort_values("ORD").drop_duplicates(CLAVE)
     m = m[(m.P21 > 0) & (m.P21_1 > 0)].copy()
     for s in ("", "_1"):   # desde 2016 PONDIIO = 0 marca no respuesta de ingresos
         m = m[~(m["PONDIIO" + s] == 0)]
@@ -336,4 +338,6 @@ def main():
     print(s[["t", "act", "emp", "des", "sub", "nr", "nini", "pub"] + (["inf"] if "inf" in s else [])].tail(12).to_string()); print(json.dumps(arbol(datos[ult], *ult), ensure_ascii=False))
 
 
-main()
+
+if __name__ == "__main__":
+    main()
